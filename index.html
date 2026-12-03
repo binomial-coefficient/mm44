@@ -2,20 +2,33 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
   <title>MM44</title>
   <style>
-    :root { color-scheme: dark; }
+    :root { color-scheme: dark; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; background: #000; color: #f5f2fa; font-family: system-ui, sans-serif; }
-    main { display: grid; min-height: 100vh; min-height: 100svh; place-items: center; padding: 1.15rem; }
+    main {
+      display: grid;
+      block-size: 100vh;
+      block-size: 100dvh;
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+      place-items: center;
+      padding: .8rem;
+      padding-block-start: max(.8rem, env(safe-area-inset-top));
+      padding-block-end: max(.8rem, env(safe-area-inset-bottom));
+      padding-inline-start: max(.8rem, env(safe-area-inset-left));
+      padding-inline-end: max(.8rem, env(safe-area-inset-right));
+    }
     [hidden] { display: none !important; }
 
     .card {
       position: relative;
       isolation: isolate;
-      width: min(calc(100% - 2.3rem), 28rem);
+      width: min(calc(100% - 2.13rem), 28rem);
+      margin-inline-start: 2.13rem;
+      min-width: 0;
       border-radius: 1.08rem;
       box-shadow: 0 0 2.7rem rgb(255 255 255 / 5%);
     }
@@ -135,7 +148,6 @@
       transition: opacity .18s ease;
     }
     .hint span { font-size: 1.02rem; font-weight: 500; }
-    .hint small { color: #36363c; font-size: .8rem; }
     .quote-layer[data-started] .hint { opacity: 0; }
     @media (prefers-reduced-motion: reduce) { .scratch-layer, .hint { transition: none; } }
   </style>
@@ -166,8 +178,8 @@
         <span class="avatar" id="avatar" role="img" aria-hidden="true"></span>
       </div>
       <div id="scratch-layer" class="scratch-layer quote-layer">
-        <canvas id="surface" class="surface" width="1" height="1" role="button" tabindex="0" aria-label="Сотри серый слой аватара и сообщения. Для открытия с клавиатуры нажми Enter."></canvas>
-        <p class="hint"><span>Сотри серый слой</span><small>Проведи по кружку и сообщению</small></p>
+        <canvas id="surface" class="surface" width="1" height="1" role="button" tabindex="0" aria-label="Сотри. Для открытия с клавиатуры нажми Enter."></canvas>
+        <p class="hint"><span>Сотри</span></p>
       </div>
     </article>
     <noscript>Включи JavaScript, чтобы открыть карточку.</noscript>
@@ -5622,12 +5634,48 @@
       try { sessionStorage.setItem(lastKey, String(selected.id)); } catch {}
     }
 
+    function fitCardToScreen() {
+      const root = document.documentElement;
+      const stage = card.parentElement;
+      const originalFont = root.style.fontSize;
+      const defaultSize = parseFloat(getComputedStyle(root).fontSize);
+      let frame = 0;
+
+      function fit() {
+        frame = 0;
+        root.style.fontSize = originalFont;
+        function fits() {
+          const style = getComputedStyle(stage);
+          const height = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+          return card.getBoundingClientRect().height <= height;
+        }
+        if (fits()) return;
+
+        let low = Math.min(6, defaultSize);
+        let high = defaultSize;
+        for (let i = 0; i < 10; i++) {
+          const size = (low + high) / 2;
+          root.style.fontSize = size + 'px';
+          if (fits()) low = size;
+          else high = size;
+        }
+        root.style.fontSize = low + 'px';
+      }
+      function scheduleFit() {
+        if (!frame) frame = requestAnimationFrame(fit);
+      }
+      fit();
+      window.addEventListener('resize', scheduleFit, { passive:true });
+      window.visualViewport?.addEventListener('resize', scheduleFit, { passive:true });
+    }
+
     function setUpScratch() {
       const surface = document.querySelector('#surface');
       const layer = surface.parentElement;
       const zone = document.querySelector('#avatar-zone');
       const context = surface.getContext('2d', { willReadFrequently:true });
       let shape;
+      let coverSamples = [];
       let activePointer = null;
       let previous;
       let lastCheck = 0;
@@ -5734,8 +5782,14 @@
           scaleY:nextHeight / rect.height
         };
         context.setTransform(shape.scaleX, 0, 0, shape.scaleY, 0, 0);
-        if (copy) context.drawImage(copy, 0, 0, rect.width, rect.height);
-        else paintCover(rect.width, rect.height);
+        paintCover(rect.width, rect.height);
+        coverSamples = sampleCover(nextWidth, nextHeight);
+        if (copy) {
+          context.save();
+          context.globalCompositeOperation = 'destination-in';
+          context.drawImage(copy, 0, 0, rect.width, rect.height);
+          context.restore();
+        }
         layer.classList.add('ready');
       }
 
@@ -5763,22 +5817,29 @@
         context.globalCompositeOperation = 'source-over';
       }
 
-      function checkCoverage() {
-        lastCheck = performance.now();
-        const { width, height } = surface;
+      function sampleCover(width, height) {
         const pixels = context.getImageData(0, 0, width, height).data;
-        const { bubble, scaleX, scaleY } = shape;
-        const columns = 22;
-        const rows = 25;
-        let cleared = 0;
+        const columns = Math.min(56, width);
+        const rows = Math.min(68, height);
+        const samples = [];
         for (let row = 0; row < rows; row++) {
-          const y = Math.floor((bubble.y + 6 + (row + .5) * (bubble.height - 12) / rows) * scaleY);
+          const y = Math.floor((row + .5) * height / rows);
           for (let column = 0; column < columns; column++) {
-            const x = Math.floor((bubble.x + 6 + (column + .5) * (bubble.width - 12) / columns) * scaleX);
-            if (pixels[(y * width + x) * 4 + 3] < 32) cleared++;
+            const x = Math.floor((column + .5) * width / columns);
+            const alpha = (y * width + x) * 4 + 3;
+            if (pixels[alpha] >= 128) samples.push(alpha);
           }
         }
-        if (cleared / (rows * columns) >= .42) reveal(false);
+        return samples;
+      }
+
+      function checkCoverage() {
+        lastCheck = performance.now();
+        if (!coverSamples.length) return;
+        const pixels = context.getImageData(0, 0, surface.width, surface.height).data;
+        let remaining = 0;
+        for (const alpha of coverSamples) if (pixels[alpha] >= 32) remaining++;
+        if (remaining * 100 <= coverSamples.length * 4) reveal(false);
       }
 
       fitSurface();
@@ -5813,6 +5874,7 @@
     }
 
     populate();
+    fitCardToScreen();
     setupDetails();
     setUpScratch();
   </script>
