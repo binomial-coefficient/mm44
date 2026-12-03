@@ -32,6 +32,13 @@
       border-radius: 1.08rem;
       box-shadow: 0 0 2.7rem rgb(255 255 255 / 5%);
     }
+    .card {
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .surface, .hint, .author, .text, .reply, .avatar, .short-time, #exact-date {
+      -webkit-touch-callout: none;
+    }
     .card-content {
       position: relative;
       min-height: 7.8rem;
@@ -5672,6 +5679,7 @@
     function setUpScratch() {
       const surface = document.querySelector('#surface');
       const layer = surface.parentElement;
+      surface.addEventListener('contextmenu', event => event.preventDefault());
       const zone = document.querySelector('#avatar-zone');
       const context = surface.getContext('2d', { willReadFrequently:true });
       let shape;
@@ -5848,6 +5856,7 @@
 
       surface.addEventListener('pointerdown', event => {
         if (revealed || activePointer !== null || event.button !== 0 || !shape) return;
+        event.preventDefault();
         activePointer = event.pointerId;
         surface.setPointerCapture(activePointer);
         layer.dataset.started = 'true';
@@ -5873,6 +5882,7 @@
       surface.addEventListener('lostpointercapture', stop);
     }
 
+    card.addEventListener('selectstart', event => event.preventDefault());
     populate();
     fitCardToScreen();
     setupDetails();
