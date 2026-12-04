@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "include": [
+    "/api/message",
+    "/_worker.js",
+    "/_worker.js/*"
+  ],
+  "exclude": []
+}
